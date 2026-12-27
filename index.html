@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Plan</title>
+<style>
+body{margin:0;background:#f6f6f3;color:#1f2328;font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:360px;margin:12vh auto 0;padding:0 20px}
+h1{font-size:20px;margin:0 0 16px}
+label{display:block;margin:0 0 12px;font-size:13px;color:#6b7280}
+input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:9px 10px;font-size:16px;color:#1f2328;background:#fff;border:1px solid #d5d5d0;border-radius:8px}
+button{padding:9px 18px;font-size:15px;color:#fff;background:#166534;border:0;border-radius:8px;cursor:pointer}
+button:disabled{opacity:.6}
+#m{min-height:24px;margin:12px 0;font-size:14px}
+#m.e{color:#b91c1c}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Plan</h1>
+  <form id="f" hidden>
+    <label>私有仓库<input id="r" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="用户名/仓库名" required></label>
+    <label>访问令牌<input id="k" name="password" type="password" autocomplete="current-password" placeholder="github_pat_…" required></label>
+    <button id="b">打开</button>
+  </form>
+  <p id="m" role="status"></p>
+</main>
+<script>
+(()=>{
+  const API='https://api.github.com', CFG='plan-gh', APP='plan-app';
+  const $=id=>document.getElementById(id);
+  const read=k=>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } };
+  const msg=(t,bad)=>{ $('m').textContent=t; $('m').className=bad?'e':''; };
+  const show=html=>{ document.open(); document.write(html); document.close(); };
+  function form(c,t){ $('f').hidden=false; $('b').disabled=false; if(c&&c.repo) $('r').value=c.repo; msg(t||'',!!t); ($('r').value?$('k'):$('r')).focus(); }
+  async function load(c){
+    const old=read(APP), hit=old&&old.repo===c.repo&&old.html?old:null, ctl=new AbortController();
+    const timer=setTimeout(()=>ctl.abort(),hit?8000:30000);
+    msg('正在打开…');
+    try{
+      const h={Authorization:'Bearer '+c.token,Accept:'application/vnd.github.raw+json'}; if(hit&&hit.etag) h['If-None-Match']=hit.etag;
+      const r=await fetch(API+'/repos/'+c.repo+'/contents/app.html',{headers:h,cache:'no-store',signal:ctl.signal});
+      if(r.status===401) return form(c,'令牌无效或已过期。');
+      if(r.status===404||(r.status===403&&r.headers.get('x-ratelimit-remaining')!=='0'&&!r.headers.get('retry-after'))) return form(c,'找不到仓库，或令牌没有这个仓库的 Contents 权限。');
+      if(r.status!==304&&!r.ok) throw 0;
+      let html=hit&&hit.html;
+      if(r.status!==304){ html=await r.text(); try{ localStorage.setItem(APP,JSON.stringify({repo:c.repo,etag:r.headers.get('etag')||'',html})); }catch(e){} }
+      localStorage.setItem(CFG,JSON.stringify(c)); show(html);
+    }catch(e){
+      if(hit) return show(hit.html);
+      form(c,'连不上 GitHub，请稍后再试。');
+    }finally{ clearTimeout(timer); }
+  }
+  $('f').addEventListener('submit',e=>{
+    e.preventDefault();
+    const repo=$('r').value.trim(), token=$('k').value.trim();
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo)) return msg('仓库要写成「用户名/仓库名」。',true);
+    if(!/^[\w-]+$/.test(token)) return msg('令牌里有多余的字符，请重新复制。',true);
+    $('b').disabled=true; load({repo,token});
+  });
+  const c=read(CFG); c&&c.repo&&c.token ? load(c) : form(c);
+})();
+</script>
+</body>
+</html>
